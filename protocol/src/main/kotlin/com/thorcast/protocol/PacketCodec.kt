@@ -79,13 +79,12 @@ object PacketCodec {
     fun read(input: DataInputStream): Packet {
         val first = input.read()
         if (first < 0) throw EOFException("End of stream before packet header")
-        val type = first
         val length = try {
             input.readInt()
         } catch (e: EOFException) {
             throw ProtocolException("Stream ended inside packet header")
         }
-        if (type !in TYPE_HELLO..TYPE_BYE) throw ProtocolException("Unknown packet type: $type")
+        if (first !in TYPE_HELLO..TYPE_BYE) throw ProtocolException("Unknown packet type: $first")
         if (length < 0 || length > MAX_PAYLOAD) throw ProtocolException("Invalid packet length: $length")
         val body = ByteArray(length)
         try {
@@ -94,7 +93,7 @@ object PacketCodec {
             throw ProtocolException("Stream ended inside packet body")
         }
         return try {
-            decodeBody(type, DataInputStream(ByteArrayInputStream(body)), length)
+            decodeBody(first, DataInputStream(ByteArrayInputStream(body)), length)
         } catch (e: ProtocolException) {
             throw e
         } catch (e: IOException) {
@@ -130,7 +129,8 @@ object PacketCodec {
             TYPE_PING -> Packet.Ping(body.readLong())
             TYPE_PONG -> Packet.Pong(body.readLong())
             TYPE_KEYFRAME_REQUEST -> Packet.KeyframeRequest
-            else -> Packet.Bye
+            TYPE_BYE -> Packet.Bye
+            else -> throw ProtocolException("Unknown packet type: $type")
         }
         if (body.available() != 0) throw ProtocolException("Trailing bytes in packet body")
         return packet
