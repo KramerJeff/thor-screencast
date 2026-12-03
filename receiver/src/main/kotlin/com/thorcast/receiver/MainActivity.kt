@@ -88,12 +88,12 @@ class MainActivity : AppCompatActivity(), ScreenController, StreamListener {
         try {
             server.start()
             errorView.visibility = View.GONE
+            advertiser.register()
         } catch (e: IOException) {
             Log.w(TAG, "Server start failed", e)
             errorView.text = getString(R.string.port_busy, ProtocolInfo.PORT)
             errorView.visibility = View.VISIBLE
         }
-        advertiser.register()
     }
 
     override fun onStop() {

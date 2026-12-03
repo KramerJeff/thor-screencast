@@ -56,7 +56,9 @@ class VideoDecoder(
                 awaitingKeyframe = false
             }
             val pending = current.queued.get() - current.released.get()
-            when (gate.onFrame(frame, pending)) {
+            val decision = gate.onFrame(frame, pending)
+            Log.d(LOG_TAG, "pending=$pending key=${frame.keyframe} decision=$decision")
+            when (decision) {
                 GateDecision.DROP -> return
                 GateDecision.DROP_AND_REQUEST_KEYFRAME -> {
                     onKeyframeNeeded()
@@ -96,6 +98,7 @@ class VideoDecoder(
     private fun create(config: Packet.VideoConfig, keys: Map<String, Int>): MediaCodec {
         val format = MediaFormat.createVideoFormat(CodecFormats.MIME, config.width, config.height)
         format.setByteBuffer("csd-0", ByteBuffer.wrap(config.csd))
+        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_INPUT_SIZE)
         keys.forEach { (key, value) -> format.setInteger(key, value) }
         val codec = MediaCodec.createDecoderByType(CodecFormats.MIME)
         try {
@@ -155,6 +158,8 @@ class VideoDecoder(
 
     private companion object {
         const val TAG = "VideoDecoder"
+        const val LOG_TAG = "ThorCast"
+        const val MAX_INPUT_SIZE = 2 * 1024 * 1024
         const val INPUT_TIMEOUT_US = 10_000L
         const val OUTPUT_TIMEOUT_US = 10_000L
         const val JOIN_TIMEOUT_MS = 500L

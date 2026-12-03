@@ -176,7 +176,7 @@ class StreamServer(
                     else -> Unit
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.i(TAG, "Connection $peer ended: ${e.message}")
         } finally {
             check?.cancel(false)
@@ -186,12 +186,12 @@ class StreamServer(
                 if (active === connection) active = null
             }
             if (accepted) {
-                session.onEnded(peer)
                 try {
                     sink?.onEnded()
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     Log.w(TAG, "onEnded threw", e)
                 }
+                session.onEnded(peer)
             }
         }
     }

@@ -32,7 +32,7 @@ class AudioPlayer {
                     .build(),
             )
             .setAudioFormat(format)
-            .setBufferSizeInBytes(minBuffer)
+            .setBufferSizeInBytes(maxOf(minBuffer, MIN_BUFFER_BYTES))
             .setTransferMode(AudioTrack.MODE_STREAM)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
@@ -46,8 +46,9 @@ class AudioPlayer {
         if (released || data.isEmpty()) return
         val head = track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
         val queuedBytes = ((writtenFrames - head).coerceAtLeast(0) * BYTES_PER_FRAME).toInt()
-        if (backlog.shouldDrop(queuedBytes)) return
-        val written = track.write(data, 0, data.size, AudioTrack.WRITE_NON_BLOCKING)
+        if (backlog.shouldDrop(queuedBytes + data.size)) return
+        val usable = data.size - data.size % BYTES_PER_FRAME
+        val written = track.write(data, 0, usable, AudioTrack.WRITE_NON_BLOCKING)
         if (written > 0) writtenFrames += written / BYTES_PER_FRAME
     }
 
@@ -67,5 +68,6 @@ class AudioPlayer {
     private companion object {
         const val SAMPLE_RATE = 48000
         const val BYTES_PER_FRAME = 4
+        const val MIN_BUFFER_BYTES = 19_200 + 1_920
     }
 }
