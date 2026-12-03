@@ -60,7 +60,7 @@ class AudioPlayer {
             track.pause()
             track.flush()
         } catch (e: IllegalStateException) {
-            android.util.Log.d("AudioPlayer", "pause failed", e)
+            android.util.Log.d("ThorCast", "pause failed", e)
         }
         track.release()
     }

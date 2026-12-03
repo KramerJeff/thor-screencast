@@ -57,7 +57,7 @@ class VideoDecoder(
             }
             val pending = current.queued.get() - current.released.get()
             val decision = gate.onFrame(frame, pending)
-            Log.d(LOG_TAG, "pending=$pending key=${frame.keyframe} decision=$decision")
+            Log.d(TAG, "pending=$pending key=${frame.keyframe} decision=$decision")
             when (decision) {
                 GateDecision.DROP -> return
                 GateDecision.DROP_AND_REQUEST_KEYFRAME -> {
@@ -157,8 +157,7 @@ class VideoDecoder(
     }
 
     private companion object {
-        const val TAG = "VideoDecoder"
-        const val LOG_TAG = "ThorCast"
+        const val TAG = "ThorCast"
         const val MAX_INPUT_SIZE = 2 * 1024 * 1024
         const val INPUT_TIMEOUT_US = 10_000L
         const val OUTPUT_TIMEOUT_US = 10_000L

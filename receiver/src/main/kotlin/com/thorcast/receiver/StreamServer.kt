@@ -3,6 +3,7 @@ package com.thorcast.receiver
 import android.os.SystemClock
 import android.util.Log
 import com.thorcast.protocol.Heartbeat
+import com.thorcast.protocol.KeyframeRequestLimiter
 import com.thorcast.protocol.Packet
 import com.thorcast.protocol.PacketCodec
 import com.thorcast.protocol.ProtocolInfo
@@ -149,8 +150,10 @@ class StreamServer(
             if (!ack.accepted) return
             accepted = true
             active = conn
+            val limiter = KeyframeRequestLimiter()
             val control = object : StreamControl {
                 override fun requestKeyframe() {
+                    if (!limiter.tryRequest(SystemClock.elapsedRealtime())) return
                     try {
                         conn.send(Packet.KeyframeRequest)
                     } catch (e: IOException) {
@@ -177,7 +180,7 @@ class StreamServer(
                 }
             }
         } catch (e: Throwable) {
-            Log.i(TAG, "Connection $peer ended: ${e.message}")
+            Log.i(TAG, "Connection $peer ended", e)
         } finally {
             check?.cancel(false)
             closeQuietly(socket)
@@ -197,7 +200,7 @@ class StreamServer(
     }
 
     private companion object {
-        const val TAG = "StreamServer"
+        const val TAG = "ThorCast"
         const val CHECK_INTERVAL_MS = 500L
     }
 }
@@ -206,6 +209,6 @@ internal fun closeQuietly(closeable: java.io.Closeable?) {
     try {
         closeable?.close()
     } catch (e: IOException) {
-        Log.d("StreamServer", "close failed", e)
+        Log.d("ThorCast", "close failed", e)
     }
 }

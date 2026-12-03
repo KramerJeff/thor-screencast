@@ -1,5 +1,8 @@
 package com.thorcast.receiver
 
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.Surface
@@ -30,6 +33,8 @@ class MainActivity : AppCompatActivity(), ScreenController, StreamListener {
     private lateinit var addressView: TextView
     private lateinit var errorView: TextView
     private lateinit var backCallback: OnBackPressedCallback
+
+    private var wifiLock: WifiManager.WifiLock? = null
 
     @Volatile
     private var surface: Surface? = null
@@ -116,6 +121,7 @@ class MainActivity : AppCompatActivity(), ScreenController, StreamListener {
             waiting.visibility = View.GONE
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             backCallback.isEnabled = true
+            acquireWifiLock()
         }
     }
 
@@ -133,12 +139,37 @@ class MainActivity : AppCompatActivity(), ScreenController, StreamListener {
         waiting.visibility = View.VISIBLE
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         backCallback.isEnabled = false
+        releaseWifiLock()
         videoWidth = 0
         videoHeight = 0
         val params = surfaceView.layoutParams
         params.width = ViewGroup.LayoutParams.MATCH_PARENT
         params.height = ViewGroup.LayoutParams.MATCH_PARENT
         surfaceView.layoutParams = params
+    }
+
+    private fun acquireWifiLock() {
+        if (wifiLock?.isHeld == true) return
+        val manager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        } else {
+            @Suppress("DEPRECATION")
+            WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        }
+        val lock = manager.createWifiLock(mode, TAG)
+        lock.setReferenceCounted(false)
+        lock.acquire()
+        wifiLock = lock
+    }
+
+    private fun releaseWifiLock() {
+        try {
+            wifiLock?.takeIf { it.isHeld }?.release()
+        } catch (e: RuntimeException) {
+            Log.d(TAG, "Wifi lock release failed", e)
+        }
+        wifiLock = null
     }
 
     private fun applyVideoSize() {
@@ -178,6 +209,6 @@ class MainActivity : AppCompatActivity(), ScreenController, StreamListener {
     }
 
     private companion object {
-        const val TAG = "MainActivity"
+        const val TAG = "ThorCast"
     }
 }
