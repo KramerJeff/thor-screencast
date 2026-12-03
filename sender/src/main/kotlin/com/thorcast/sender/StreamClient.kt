@@ -40,6 +40,9 @@ class StreamClient(
     private val socket = Socket()
     private val writeLock = ReentrantLock()
     private val closed = AtomicBoolean(false)
+    private var configSent = false
+    private var droppingUntilKeyframe = false
+    private var warnedNoConfig = false
 
     @Volatile
     private var output: DataOutputStream? = null
@@ -74,7 +77,8 @@ class StreamClient(
             val state = session.state
             if (state is SenderState.Stopped) {
                 closeSocket()
-                return Failure(state.reason, ack.reason)
+                val detail = if (state.reason == StopReason.CODEC_ERROR) ack.reason else ""
+                return Failure(state.reason, detail)
             }
             socket.soTimeout = 0
             input = reader
@@ -131,7 +135,7 @@ class StreamClient(
         try {
             while (!closed.get()) {
                 val packet = queue.take(WRITE_POLL_MS)
-                if (packet != null) write(packet)
+                if (packet != null) writeMedia(packet)
                 val now = SystemClock.elapsedRealtime()
                 if (heartbeat.shouldPing(now)) {
                     write(Packet.Ping(now))
@@ -182,6 +186,27 @@ class StreamClient(
         }
     }
 
+    private fun writeMedia(packet: Packet) {
+        when (packet) {
+            is Packet.VideoConfig -> {
+                configSent = true
+                droppingUntilKeyframe = true
+            }
+            is Packet.VideoFrame -> {
+                if (!configSent) {
+                    if (!warnedNoConfig) Log.w(LOG_TAG, "Video frame sent before any VideoConfig")
+                    warnedNoConfig = true
+                }
+                if (droppingUntilKeyframe) {
+                    if (!packet.keyframe) return
+                    droppingUntilKeyframe = false
+                }
+            }
+            else -> Unit
+        }
+        write(packet)
+    }
+
     private fun write(packet: Packet) {
         val writer = output ?: throw IOException("Not connected")
         writeLock.withLock { PacketCodec.write(writer, packet) }
@@ -201,6 +226,7 @@ class StreamClient(
 
     private companion object {
         const val TAG = "StreamClient"
+        const val LOG_TAG = "ThorCast"
         const val CONNECT_TIMEOUT_MS = 3000
         const val ACK_TIMEOUT_MS = 5000
         const val BYE_TIMEOUT_MS = 300L

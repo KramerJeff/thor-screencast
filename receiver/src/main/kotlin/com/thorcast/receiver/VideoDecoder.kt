@@ -34,7 +34,7 @@ class VideoDecoder(
         synchronized(lock) {
             releaseLocked()
             gate = FrameGate()
-            awaitingKeyframe = false
+            awaitingKeyframe = true
             val vendorKeys = CodecFormats.decoderKeys(Build.VERSION.SDK_INT)
             val codec = try {
                 create(config, vendorKeys)

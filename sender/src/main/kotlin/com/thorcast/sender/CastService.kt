@@ -56,7 +56,11 @@ class CastService : Service() {
 
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
+    @Volatile
     private var encoder: ScreenEncoder? = null
+
+    @Volatile
+    private var lastStartId = 0
     private var audio: AudioCapturer? = null
     private var currentSize: VideoSize? = null
     private var displayListenerRegistered = false
@@ -131,7 +135,19 @@ class CastService : Service() {
             stop(StopReason.USER, "")
             return START_NOT_STICKY
         }
-        if (intent == null || !started.compareAndSet(false, true)) return START_NOT_STICKY
+        lastStartId = startId
+        if (intent == null) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (tvName.isEmpty()) tvName = intent.getStringExtra(EXTRA_TV_NAME).orEmpty()
+        startInForeground()
+        if (stopping.get()) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (!started.compareAndSet(false, true)) return START_NOT_STICKY
         begin(intent)
         return START_NOT_STICKY
     }
@@ -150,7 +166,6 @@ class CastService : Service() {
         tvName = intent.getStringExtra(EXTRA_TV_NAME) ?: endpoint.host
         session.connect(endpoint)
         publish("")
-        startInForeground()
 
         val resultData = intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
@@ -292,7 +307,7 @@ class CastService : Service() {
             lifecycle.withLock { releaseAll() }
             main.post {
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                stopSelf(lastStartId)
             }
         }, "cast-stop").start()
     }
@@ -310,17 +325,33 @@ class CastService : Service() {
         audio = null
         try {
             virtualDisplay?.surface = null
+        } catch (e: Exception) {
+            Log.d(TAG, "Surface detach failed", e)
+        }
+        try {
             encoder?.release()
-            virtualDisplay?.release()
         } catch (e: Exception) {
             Log.d(TAG, "Encoder release failed", e)
         }
+        try {
+            virtualDisplay?.release()
+        } catch (e: Exception) {
+            Log.d(TAG, "Display release failed", e)
+        }
         encoder = null
         virtualDisplay = null
-        client?.close(sendBye = false)
-        projection?.let {
-            it.unregisterCallback(projectionCallback)
-            it.stop()
+        try {
+            client?.close(sendBye = false)
+        } catch (e: Exception) {
+            Log.d(TAG, "Client close failed", e)
+        }
+        try {
+            projection?.let {
+                it.unregisterCallback(projectionCallback)
+                it.stop()
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "Projection release failed", e)
         }
         projection = null
         control.shutdown()

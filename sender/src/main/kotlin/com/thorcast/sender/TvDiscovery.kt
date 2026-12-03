@@ -20,6 +20,7 @@ class TvDiscovery(context: Context, private val onChanged: (List<Tv>) -> Unit) {
     private val found = LinkedHashMap<String, Tv>()
     private val pending = ArrayDeque<NsdServiceInfo>()
     private var resolving = false
+    private var generation = 0
     private var listener: NsdManager.DiscoveryListener? = null
 
     fun start() {
@@ -55,6 +56,7 @@ class TvDiscovery(context: Context, private val onChanged: (List<Tv>) -> Unit) {
                     publish()
                 }
             }
+            generation++
             listener = discovery
             try {
                 nsd.discoverServices(ProtocolInfo.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discovery)
@@ -85,24 +87,36 @@ class TvDiscovery(context: Context, private val onChanged: (List<Tv>) -> Unit) {
 
     private fun resolveNext() {
         val next: NsdServiceInfo
+        val gen: Int
         synchronized(lock) {
             if (resolving || listener == null) return
             next = pending.removeFirstOrNull() ?: return
             resolving = true
+            gen = generation
         }
         try {
             nsd.resolveService(next, object : NsdManager.ResolveListener {
                 override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                    val retry: Boolean
                     synchronized(lock) {
-                        resolving = false
-                        if (errorCode == NsdManager.FAILURE_ALREADY_ACTIVE) pending.addLast(serviceInfo)
+                        if (gen != generation) return
+                        retry = errorCode == NsdManager.FAILURE_ALREADY_ACTIVE
+                        if (retry) pending.addLast(serviceInfo) else resolving = false
                     }
-                    resolveNext()
+                    if (retry) {
+                        main.postDelayed({
+                            synchronized(lock) { if (gen == generation) resolving = false }
+                            resolveNext()
+                        }, RETRY_DELAY_MS)
+                    } else {
+                        resolveNext()
+                    }
                 }
 
                 override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
                     val address = serviceInfo.host?.hostAddress
                     synchronized(lock) {
+                        if (gen != generation) return
                         resolving = false
                         if (address != null && listener != null) {
                             found[serviceInfo.serviceName] = Tv(
@@ -128,5 +142,6 @@ class TvDiscovery(context: Context, private val onChanged: (List<Tv>) -> Unit) {
 
     private companion object {
         const val TAG = "TvDiscovery"
+        const val RETRY_DELAY_MS = 200L
     }
 }
