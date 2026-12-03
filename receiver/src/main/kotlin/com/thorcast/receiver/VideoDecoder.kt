@@ -8,8 +8,12 @@ import android.view.Surface
 import com.thorcast.protocol.CodecFormats
 import com.thorcast.protocol.FrameGate
 import com.thorcast.protocol.GateDecision
+import com.thorcast.protocol.LatencyStats
 import com.thorcast.protocol.Packet
 import java.nio.ByteBuffer
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class VideoDecoder(
@@ -23,12 +27,22 @@ class VideoDecoder(
         val queued = AtomicInteger()
         val released = AtomicInteger()
         var thread: Thread? = null
+        val inputTimes = object : LinkedHashMap<Long, Long>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Long>?): Boolean =
+                size > MAX_TRACKED
+        }
+        @Volatile var formatLogged = false
     }
 
     private val lock = Any()
     private var instance: Instance? = null
     private var gate = FrameGate()
     private var awaitingKeyframe = false
+    private val recvGapStats = LatencyStats("recvGap")
+    private val decodeStats = LatencyStats("decode")
+    private val pendingStats = LatencyStats("pending")
+    private var lastArrivalNs = 0L
+    private var statsTimer: ScheduledExecutorService? = null
 
     fun configure(config: Packet.VideoConfig) {
         synchronized(lock) {
@@ -36,12 +50,17 @@ class VideoDecoder(
             gate = FrameGate()
             awaitingKeyframe = true
             val vendorKeys = CodecFormats.decoderKeys(Build.VERSION.SDK_INT)
+            var usedVendorKeys = true
             val codec = try {
                 create(config, vendorKeys)
             } catch (e: Exception) {
                 Log.w(TAG, "Configure with vendor keys failed, retrying", e)
+                usedVendorKeys = false
                 create(config, vendorKeys - VENDOR_KEYS)
             }
+            Log.i(TAG, "decoder codec=${codec.name} vendorLowLatencyKeys=$usedVendorKeys retryWithoutThem=${!usedVendorKeys}")
+            lastArrivalNs = 0L
+            startStatsTimer()
             val created = Instance(codec)
             created.thread = Thread({ drain(created) }, "video-drain").also { it.start() }
             instance = created
@@ -51,13 +70,16 @@ class VideoDecoder(
     fun queue(frame: Packet.VideoFrame) {
         synchronized(lock) {
             val current = instance ?: return
+            val arrivalNs = System.nanoTime()
+            if (lastArrivalNs != 0L) recvGapStats.record((arrivalNs - lastArrivalNs) / 1_000_000.0)
+            lastArrivalNs = arrivalNs
             if (awaitingKeyframe) {
                 if (!frame.keyframe) return
                 awaitingKeyframe = false
             }
             val pending = current.queued.get() - current.released.get()
             val decision = gate.onFrame(frame, pending)
-            Log.d(TAG, "pending=$pending key=${frame.keyframe} decision=$decision")
+            pendingStats.record(pending.toDouble())
             when (decision) {
                 GateDecision.DROP -> return
                 GateDecision.DROP_AND_REQUEST_KEYFRAME -> {
@@ -86,13 +108,29 @@ class VideoDecoder(
             buffer.clear()
             buffer.put(frame.data)
             val flags = if (frame.keyframe) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+            synchronized(current.inputTimes) { current.inputTimes[frame.ptsUs] = System.nanoTime() }
             codec.queueInputBuffer(index, 0, frame.data.size, frame.ptsUs, flags)
             current.queued.incrementAndGet()
         }
     }
 
     fun release() {
-        synchronized(lock) { releaseLocked() }
+        synchronized(lock) {
+            statsTimer?.shutdownNow()
+            statsTimer = null
+            releaseLocked()
+        }
+    }
+
+    private fun startStatsTimer() {
+        if (statsTimer != null) return
+        val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "decoder-stats").apply { isDaemon = true } }
+        statsTimer = timer
+        timer.scheduleWithFixedDelay({
+            recvGapStats.drain()?.let { Log.i(TAG, it) }
+            decodeStats.drain()?.let { Log.i(TAG, it) }
+            pendingStats.drain()?.let { Log.i(TAG, it) }
+        }, STATS_INTERVAL_S, STATS_INTERVAL_S, TimeUnit.SECONDS)
     }
 
     private fun create(config: Packet.VideoConfig, keys: Map<String, Int>): MediaCodec {
@@ -143,7 +181,14 @@ class VideoDecoder(
         try {
             while (current.running) {
                 val index = current.codec.dequeueOutputBuffer(info, OUTPUT_TIMEOUT_US)
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && !current.formatLogged) {
+                    current.formatLogged = true
+                    Log.i(TAG, "decoder outputFormat=${current.codec.outputFormat}")
+                }
                 if (index >= 0) {
+                    val outNs = System.nanoTime()
+                    val inNs = synchronized(current.inputTimes) { current.inputTimes.remove(info.presentationTimeUs) }
+                    if (inNs != null) decodeStats.record((outNs - inNs) / 1_000_000.0)
                     current.codec.releaseOutputBuffer(index, true)
                     current.released.incrementAndGet()
                 }
@@ -162,6 +207,8 @@ class VideoDecoder(
         const val INPUT_TIMEOUT_US = 10_000L
         const val OUTPUT_TIMEOUT_US = 10_000L
         const val JOIN_TIMEOUT_MS = 500L
+        const val STATS_INTERVAL_S = 2L
+        const val MAX_TRACKED = 64
         val VENDOR_KEYS = setOf("vdec-lowlatency", "vendor.low-latency.enable")
     }
 }

@@ -7,8 +7,12 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Surface
 import com.thorcast.protocol.CodecFormats
+import com.thorcast.protocol.LatencyStats
 import com.thorcast.protocol.StreamSettings
 import com.thorcast.protocol.VideoSize
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 class ScreenEncoder(
     private val settings: StreamSettings,
@@ -27,6 +31,9 @@ class ScreenEncoder(
 
     @Volatile
     private var running = false
+
+    private val encodeStats = LatencyStats("encode")
+    private var statsTimer: ScheduledExecutorService? = null
 
     lateinit var inputSurface: Surface
         private set
@@ -47,6 +54,8 @@ class ScreenEncoder(
         }
         codec = created
         running = true
+        logStartup(created)
+        startStatsTimer()
         thread = Thread({ drain(created) }, "encoder-out").also { it.start() }
     }
 
@@ -61,6 +70,8 @@ class ScreenEncoder(
 
     fun release() {
         running = false
+        statsTimer?.shutdownNow()
+        statsTimer = null
         val worker = thread
         if (worker != null && worker !== Thread.currentThread()) {
             worker.join(JOIN_TIMEOUT_MS)
@@ -77,6 +88,23 @@ class ScreenEncoder(
             current.release()
         }
         if (this::inputSurface.isInitialized) inputSurface.release()
+    }
+
+    private fun logStartup(created: MediaCodec) {
+        val format = try {
+            created.inputFormat.toString()
+        } catch (e: Exception) {
+            "unavailable (${e.javaClass.simpleName})"
+        }
+        Log.i(TAG, "encoder codec=${created.name} inputFormat=$format")
+    }
+
+    private fun startStatsTimer() {
+        val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "encoder-stats").apply { isDaemon = true } }
+        statsTimer = timer
+        timer.scheduleWithFixedDelay({
+            encodeStats.drain()?.let { Log.i(TAG, it) }
+        }, STATS_INTERVAL_S, STATS_INTERVAL_S, TimeUnit.SECONDS)
     }
 
     private fun open(lowLatency: Boolean): MediaCodec {
@@ -107,6 +135,7 @@ class ScreenEncoder(
             while (running) {
                 val index = encoder.dequeueOutputBuffer(info, DEQUEUE_TIMEOUT_US)
                 if (index < 0) continue
+                val dequeuedUs = System.nanoTime() / 1000
                 val buffer = encoder.getOutputBuffer(index)
                 if (buffer != null && info.size > 0) {
                     val data = ByteArray(info.size)
@@ -116,6 +145,7 @@ class ScreenEncoder(
                     if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
                         listener.onConfig(size, data)
                     } else {
+                        encodeStats.record((dequeuedUs - info.presentationTimeUs) / 1000.0)
                         listener.onFrame(
                             info.presentationTimeUs,
                             info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0,
@@ -134,5 +164,6 @@ class ScreenEncoder(
         const val TAG = "ThorCast"
         const val DEQUEUE_TIMEOUT_US = 100_000L
         const val JOIN_TIMEOUT_MS = 1000L
+        const val STATS_INTERVAL_S = 2L
     }
 }
