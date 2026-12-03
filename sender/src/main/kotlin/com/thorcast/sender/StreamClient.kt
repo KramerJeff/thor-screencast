@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.thorcast.protocol.Endpoint
 import com.thorcast.protocol.Heartbeat
+import com.thorcast.protocol.LatencyStats
 import com.thorcast.protocol.Packet
 import com.thorcast.protocol.PacketCodec
 import com.thorcast.protocol.SendQueue
@@ -17,6 +18,8 @@ import java.io.DataOutputStream
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
@@ -43,6 +46,11 @@ class StreamClient(
     private var configSent = false
     private var droppingUntilKeyframe = false
     private var warnedNoConfig = false
+    private val captureToWriteStats = LatencyStats("captureToWrite")
+    private val rttStats = LatencyStats("rtt")
+
+    @Volatile
+    private var statsTimer: ScheduledExecutorService? = null
 
     @Volatile
     private var output: DataOutputStream? = null
@@ -95,10 +103,18 @@ class StreamClient(
         startThread("stream-write") { writeLoop() }
         startThread("stream-read") { readLoop(reader) }
         startThread("stream-watch") { watchLoop() }
+        val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "stream-stats").apply { isDaemon = true } }
+        statsTimer = timer
+        timer.scheduleWithFixedDelay({
+            captureToWriteStats.drain()?.let { Log.i(TAG, it) }
+            rttStats.drain()?.let { Log.i(TAG, it) }
+        }, STATS_INTERVAL_S, STATS_INTERVAL_S, TimeUnit.SECONDS)
+        if (closed.get()) timer.shutdownNow()
     }
 
     fun close(sendBye: Boolean) {
         if (!closed.compareAndSet(false, true)) return
+        statsTimer?.shutdownNow()
         if (sendBye) sayBye()
         queue.close()
         closeSocket()
@@ -127,6 +143,7 @@ class StreamClient(
 
     private fun fail(reason: StopReason, message: String) {
         if (!closed.compareAndSet(false, true)) return
+        statsTimer?.shutdownNow()
         queue.close()
         closeSocket()
         listener.onFailure(reason, message)
@@ -157,6 +174,7 @@ class StreamClient(
                 when (packet) {
                     is Packet.Pong -> {
                         val rtt = heartbeat.onPong(packet, now)
+                        rttStats.record(rtt.toDouble())
                         session.onRtt(rtt)
                         listener.onRtt(rtt)
                     }
@@ -206,6 +224,9 @@ class StreamClient(
             else -> Unit
         }
         write(packet)
+        if (packet is Packet.VideoFrame) {
+            captureToWriteStats.record((System.nanoTime() / 1000 - packet.ptsUs) / 1000.0)
+        }
     }
 
     private fun write(packet: Packet) {
@@ -233,5 +254,6 @@ class StreamClient(
         const val BYE_TIMEOUT_MS = 300L
         const val WRITE_POLL_MS = 100L
         const val WATCH_INTERVAL_MS = 250L
+        const val STATS_INTERVAL_S = 2L
     }
 }
