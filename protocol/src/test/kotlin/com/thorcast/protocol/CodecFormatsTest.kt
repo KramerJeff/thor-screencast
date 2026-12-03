@@ -30,6 +30,17 @@ class CodecFormatsTest {
     }
 
     @Test
+    fun encoderFloatKeysCapFps() {
+        assertEquals(mapOf("max-fps-to-encoder" to 60f), CodecFormats.encoderFloatKeys(StreamSettings()))
+    }
+
+    @Test
+    fun encoderFloatKeysUseValidatedFps() {
+        val keys = CodecFormats.encoderFloatKeys(StreamSettings(fps = 30))
+        assertEquals(30f, keys["max-fps-to-encoder"])
+    }
+
+    @Test
     fun decoderKeysApi28() {
         val keys = CodecFormats.decoderKeys(28)
         assertEquals(1, keys["vdec-lowlatency"])

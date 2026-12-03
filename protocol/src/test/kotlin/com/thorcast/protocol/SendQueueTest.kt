@@ -1,12 +1,14 @@
 package com.thorcast.protocol
 
 import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -61,8 +63,19 @@ class SendQueueTest {
         for (i in 1..3) queue.offer(video(i.toLong()))
         val key = video(4, key = true)
         assertTrue(queue.offer(key))
-        assertTrue(queue.needsKeyframe)
+        assertFalse(queue.needsKeyframe)
         assertEquals(listOf<Packet>(key), drain(queue))
+    }
+
+    @Test
+    fun takeFreesVideoCapacity() {
+        val queue = SendQueue()
+        for (i in 1..3) assertTrue(queue.offer(video(i.toLong())))
+        assertNotNull(queue.take(0))
+        assertNotNull(queue.take(0))
+        assertTrue(queue.offer(video(4)))
+        assertTrue(queue.offer(video(5)))
+        assertFalse(queue.needsKeyframe)
     }
 
     @Test
@@ -184,7 +197,8 @@ class SendQueueTest {
         assertFalse(consumer.isAlive)
         val pings = taken.filterIsInstance<Packet.Ping>().map { it.sentAtMs }
         assertEquals((0 until controlCount).map { it.toLong() }, pings)
-        val identities = taken.map { System.identityHashCode(it) }
-        assertEquals(identities.size, identities.toSet().size)
+        val identities = Collections.newSetFromMap(IdentityHashMap<Packet, Boolean>())
+        identities.addAll(taken)
+        assertEquals(taken.size, identities.size)
     }
 }

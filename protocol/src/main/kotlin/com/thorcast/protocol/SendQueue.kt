@@ -9,7 +9,7 @@ class SendQueue(
     maxAudioMs: Int = 100,
     bytesPerMs: Int = 192,
 ) {
-    private val audioBacklog = AudioBacklog(maxAudioMs, bytesPerMs)
+    private val audioBacklog = AudioBacklog(maxAudioMs, bytesPerMs, maxAudioMs)
     private val lock = ReentrantLock()
     private val available = lock.newCondition()
     private val control = ArrayDeque<Packet>()
@@ -80,8 +80,8 @@ class SendQueue(
         if (!frame.keyframe && awaitingKeyframe) return false
         if (videoCount + 1 > maxVideoFrames) {
             dropAllVideo()
-            keyframeNeeded = true
             if (!frame.keyframe) {
+                keyframeNeeded = true
                 awaitingKeyframe = true
                 return false
             }

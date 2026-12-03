@@ -16,6 +16,9 @@ object CodecFormats {
         )
     }
 
+    fun encoderFloatKeys(settings: StreamSettings): Map<String, Float> =
+        mapOf("max-fps-to-encoder" to settings.validated().fps.toFloat())
+
     fun decoderKeys(sdkInt: Int): Map<String, Int> {
         val keys = linkedMapOf(
             "vdec-lowlatency" to 1,
