@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">Thor Cast Receiver</string>
+    <string name="waiting_title">Waiting for Thor</string>
+    <string name="waiting_hint">Start casting from the Thor app. This TV is listed as:</string>
+    <string name="waiting_address">%1$s:%2$d</string>
+    <string name="unknown_address">no network</string>
+    <string name="port_busy">Port %1$d is in use. Close other apps and reopen.</string>
 </resources>
