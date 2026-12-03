@@ -10,6 +10,7 @@ import com.thorcast.protocol.FrameGate
 import com.thorcast.protocol.GateDecision
 import com.thorcast.protocol.LatencyStats
 import com.thorcast.protocol.Packet
+import com.thorcast.protocol.RenderPolicy
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -32,6 +33,7 @@ class VideoDecoder(
                 size > MAX_TRACKED
         }
         @Volatile var formatLogged = false
+        val policy = RenderPolicy()
     }
 
     private val lock = Any()
@@ -41,6 +43,7 @@ class VideoDecoder(
     private val recvGapStats = LatencyStats("recvGap")
     private val decodeStats = LatencyStats("decode")
     private val pendingStats = LatencyStats("pending")
+    private val skippedSinceLog = AtomicInteger()
     private var lastArrivalNs = 0L
     private var statsTimer: ScheduledExecutorService? = null
 
@@ -130,6 +133,7 @@ class VideoDecoder(
             recvGapStats.drain()?.let { Log.i(TAG, it) }
             decodeStats.drain()?.let { Log.i(TAG, it) }
             pendingStats.drain()?.let { Log.i(TAG, it) }
+            Log.i(TAG, "render skipped=${skippedSinceLog.getAndSet(0)}")
         }, STATS_INTERVAL_S, STATS_INTERVAL_S, TimeUnit.SECONDS)
     }
 
@@ -178,20 +182,26 @@ class VideoDecoder(
 
     private fun drain(current: Instance) {
         val info = MediaCodec.BufferInfo()
+        val peekInfo = MediaCodec.BufferInfo()
         try {
             while (current.running) {
                 val index = current.codec.dequeueOutputBuffer(info, OUTPUT_TIMEOUT_US)
-                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && !current.formatLogged) {
-                    current.formatLogged = true
-                    Log.i(TAG, "decoder outputFormat=${current.codec.outputFormat}")
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) logFormatOnce(current)
+                if (index < 0) continue
+                var currentIndex = index
+                var currentPtsUs = info.presentationTimeUs
+                while (true) {
+                    val peek = current.codec.dequeueOutputBuffer(peekInfo, 0)
+                    if (peek == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        logFormatOnce(current)
+                        continue
+                    }
+                    if (peek < 0) break
+                    finish(current, currentIndex, currentPtsUs, true)
+                    currentIndex = peek
+                    currentPtsUs = peekInfo.presentationTimeUs
                 }
-                if (index >= 0) {
-                    val outNs = System.nanoTime()
-                    val inNs = synchronized(current.inputTimes) { current.inputTimes.remove(info.presentationTimeUs) }
-                    if (inNs != null) decodeStats.record((outNs - inNs) / 1_000_000.0)
-                    current.codec.releaseOutputBuffer(index, true)
-                    current.released.incrementAndGet()
-                }
+                finish(current, currentIndex, currentPtsUs, false)
             }
         } catch (e: Exception) {
             if (current.running) {
@@ -199,6 +209,23 @@ class VideoDecoder(
                 onError(e)
             }
         }
+    }
+
+    private fun logFormatOnce(current: Instance) {
+        if (current.formatLogged) return
+        current.formatLogged = true
+        Log.i(TAG, "decoder outputFormat=${current.codec.outputFormat}")
+    }
+
+    private fun finish(current: Instance, index: Int, ptsUs: Long, newerReady: Boolean) {
+        val outNs = System.nanoTime()
+        val inNs = synchronized(current.inputTimes) { current.inputTimes.remove(ptsUs) }
+        if (inNs != null) decodeStats.record((outNs - inNs) / 1_000_000.0)
+        val pendingAfterRelease = current.queued.get() - current.released.get() - 1
+        val render = current.policy.shouldRender(pendingAfterRelease, newerReady)
+        if (!render) skippedSinceLog.incrementAndGet()
+        current.codec.releaseOutputBuffer(index, render)
+        current.released.incrementAndGet()
     }
 
     private companion object {
