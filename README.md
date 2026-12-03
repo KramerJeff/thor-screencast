@@ -72,7 +72,7 @@ The finished apps are here:
 ### Option B: Downloader app
 
 1. Install the Downloader app on the TV from the Amazon Appstore.
-2. On your PC, open PowerShell in the folder that holds receiver-debug.apk (`receiveruild\outputspk\debug`) and start a small web server:
+2. On your PC, open PowerShell in the folder that holds receiver-debug.apk (`receiver\build\outputs\apk\debug`) and start a small web server:
 
 ```powershell
 python -m http.server 8000
@@ -158,7 +158,7 @@ The Thor keeps playing the game sound from its own speakers while casting. There
 - **Debug logs:** Run this on a device connected with adb. Every log line from both apps uses the tag ThorCast, so this shows everything.
 
 ```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\platform-toolsdb.exe" logcat -s ThorCast
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" logcat -s ThorCast
 ```
 
 ## Hardware test checklist
