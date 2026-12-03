@@ -33,7 +33,7 @@ class ScreenEncoder(
     private var running = false
 
     private val encodeStats = LatencyStats("encode")
-    private var statsTimer: ScheduledExecutorService? = null
+    @Volatile private var statsTimer: ScheduledExecutorService? = null
 
     lateinit var inputSurface: Surface
         private set

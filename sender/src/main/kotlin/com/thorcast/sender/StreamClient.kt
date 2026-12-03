@@ -46,7 +46,7 @@ class StreamClient(
     private var configSent = false
     private var droppingUntilKeyframe = false
     private var warnedNoConfig = false
-    private val toSocketStats = LatencyStats("toSocket")
+    private val captureToWriteStats = LatencyStats("captureToWrite")
     private val rttStats = LatencyStats("rtt")
 
     @Volatile
@@ -106,9 +106,10 @@ class StreamClient(
         val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "stream-stats").apply { isDaemon = true } }
         statsTimer = timer
         timer.scheduleWithFixedDelay({
-            toSocketStats.drain()?.let { Log.i(TAG, it) }
+            captureToWriteStats.drain()?.let { Log.i(TAG, it) }
             rttStats.drain()?.let { Log.i(TAG, it) }
         }, STATS_INTERVAL_S, STATS_INTERVAL_S, TimeUnit.SECONDS)
+        if (closed.get()) timer.shutdownNow()
     }
 
     fun close(sendBye: Boolean) {
@@ -224,7 +225,7 @@ class StreamClient(
         }
         write(packet)
         if (packet is Packet.VideoFrame) {
-            toSocketStats.record((System.nanoTime() / 1000 - packet.ptsUs) / 1000.0)
+            captureToWriteStats.record((System.nanoTime() / 1000 - packet.ptsUs) / 1000.0)
         }
     }
 

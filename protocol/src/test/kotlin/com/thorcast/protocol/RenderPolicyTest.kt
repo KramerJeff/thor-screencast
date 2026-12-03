@@ -8,57 +8,30 @@ import kotlin.test.Test
 class RenderPolicyTest {
 
     @Test
-    fun rendersWhenNoBacklog() {
+    fun rendersWhenNothingNewer() {
         val policy = RenderPolicy()
-        assertTrue(policy.shouldRender(0, false))
-        assertTrue(policy.shouldRender(1, false))
-        assertEquals(0, policy.skipped)
+        assertTrue(policy.shouldRender(false))
+        assertTrue(policy.shouldRender(false))
     }
 
     @Test
     fun skipsWhenNewerOutputReady() {
         val policy = RenderPolicy()
-        assertFalse(policy.shouldRender(0, true))
-        assertEquals(1, policy.skipped)
+        assertFalse(policy.shouldRender(true))
     }
 
     @Test
-    fun skipsWhenPendingAboveMax() {
+    fun skipsEveryStaleFrameWithoutCap() {
         val policy = RenderPolicy()
-        assertFalse(policy.shouldRender(3, false))
-        assertEquals(1, policy.skipped)
+        repeat(10) { assertFalse(policy.shouldRender(true)) }
+        assertTrue(policy.shouldRender(false))
     }
 
     @Test
-    fun rendersAfterConsecutiveSkipCapThenRestarts() {
+    fun onlyTheNewestOfABurstRenders() {
         val policy = RenderPolicy()
-        assertFalse(policy.shouldRender(5, true))
-        assertFalse(policy.shouldRender(5, true))
-        assertFalse(policy.shouldRender(5, true))
-        assertTrue(policy.shouldRender(5, true))
-        assertFalse(policy.shouldRender(5, true))
-        assertFalse(policy.shouldRender(5, true))
-        assertFalse(policy.shouldRender(5, true))
-        assertTrue(policy.shouldRender(5, true))
-        assertEquals(6, policy.skipped)
-    }
-
-    @Test
-    fun renderingResetsConsecutiveCount() {
-        val policy = RenderPolicy()
-        assertFalse(policy.shouldRender(5, true))
-        assertFalse(policy.shouldRender(5, true))
-        assertTrue(policy.shouldRender(0, false))
-        assertFalse(policy.shouldRender(5, true))
-        assertFalse(policy.shouldRender(5, true))
-        assertFalse(policy.shouldRender(5, true))
-        assertTrue(policy.shouldRender(5, true))
-    }
-
-    @Test
-    fun customMaxPendingIsRespected() {
-        val policy = RenderPolicy(maxPending = 3)
-        assertTrue(policy.shouldRender(3, false))
-        assertFalse(policy.shouldRender(4, false))
+        val newerReady = listOf(true, true, true, true, true, false)
+        val rendered = newerReady.map { policy.shouldRender(it) }
+        assertEquals(listOf(false, false, false, false, false, true), rendered)
     }
 }

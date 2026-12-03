@@ -133,7 +133,8 @@ class VideoDecoder(
             recvGapStats.drain()?.let { Log.i(TAG, it) }
             decodeStats.drain()?.let { Log.i(TAG, it) }
             pendingStats.drain()?.let { Log.i(TAG, it) }
-            Log.i(TAG, "render skipped=${skippedSinceLog.getAndSet(0)}")
+            val skipped = skippedSinceLog.getAndSet(0)
+            if (skipped > 0) Log.i(TAG, "render skipped=$skipped")
         }, STATS_INTERVAL_S, STATS_INTERVAL_S, TimeUnit.SECONDS)
     }
 
@@ -221,8 +222,7 @@ class VideoDecoder(
         val outNs = System.nanoTime()
         val inNs = synchronized(current.inputTimes) { current.inputTimes.remove(ptsUs) }
         if (inNs != null) decodeStats.record((outNs - inNs) / 1_000_000.0)
-        val pendingAfterRelease = current.queued.get() - current.released.get() - 1
-        val render = current.policy.shouldRender(pendingAfterRelease, newerReady)
+        val render = current.policy.shouldRender(newerReady)
         if (!render) skippedSinceLog.incrementAndGet()
         current.codec.releaseOutputBuffer(index, render)
         current.released.incrementAndGet()

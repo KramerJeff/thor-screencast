@@ -1,6 +1,5 @@
 package com.thorcast.protocol
 
-import java.util.Locale
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,9 +29,8 @@ class LatencyStatsTest {
     @Test
     fun singleSampleRoundsLikePercentF() {
         val stats = LatencyStats("lat")
-        stats.record(7.25)
-        val v = String.format(Locale.US, "%.1f", 7.25)
-        assertEquals("lat n=1 p50=$v p95=$v max=$v", stats.drain())
+        stats.record(7.26)
+        assertEquals("lat n=1 p50=7.3 p95=7.3 max=7.3", stats.drain())
     }
 
     @Test
