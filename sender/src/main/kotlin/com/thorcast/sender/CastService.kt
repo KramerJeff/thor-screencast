@@ -31,12 +31,14 @@ import com.thorcast.protocol.Handshake
 import com.thorcast.protocol.KeyframeRequestLimiter
 import com.thorcast.protocol.Packet
 import com.thorcast.protocol.ProtocolInfo
+import com.thorcast.protocol.SettleGate
 import com.thorcast.protocol.SenderSession
 import com.thorcast.protocol.SenderState
 import com.thorcast.protocol.StopReason
 import com.thorcast.protocol.StreamSettings
 import com.thorcast.protocol.VideoSize
 import com.thorcast.protocol.encodeSize
+import com.thorcast.protocol.topScreenSize
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -58,6 +60,9 @@ class CastService : Service() {
     private lateinit var endpoint: Endpoint
     private var tvName = ""
     private var dpi = 320
+
+    @Volatile
+    private var projectionObtainedAt = 0L
 
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -189,6 +194,7 @@ class CastService : Service() {
             val granted = manager.getMediaProjection(resultCode, resultData) ?: throw IllegalStateException("No projection")
             granted.registerCallback(projectionCallback, main)
             projection = granted
+            projectionObtainedAt = SystemClock.elapsedRealtime()
         } catch (e: Exception) {
             Log.w(TAG, "Projection unavailable", e)
             stop(StopReason.PERMISSION_DENIED, e.message.orEmpty())
@@ -263,6 +269,7 @@ class CastService : Service() {
         currentSize = size
         val existing = virtualDisplay
         if (existing == null) {
+            if (!awaitSettle()) return
             virtualDisplay = granted.createVirtualDisplay(
                 "thorcast",
                 size.width,
@@ -277,6 +284,16 @@ class CastService : Service() {
             existing.resize(size.width, size.height, dpi)
             existing.surface = created.inputSurface
         }
+    }
+
+    private fun awaitSettle(): Boolean {
+        val gate = SettleGate()
+        while (!stopping.get()) {
+            val remaining = gate.remainingMs(projectionObtainedAt, SystemClock.elapsedRealtime())
+            if (remaining <= 0) return true
+            Thread.sleep(minOf(remaining, SETTLE_SLICE_MS))
+        }
+        return false
     }
 
     private fun onDisplayResized() {
@@ -301,7 +318,15 @@ class CastService : Service() {
         val metrics = DisplayMetrics()
         display.getRealMetrics(metrics)
         dpi = metrics.densityDpi
-        return encodeSize(metrics.widthPixels, metrics.heightPixels, settings.resolution)
+        val mode = display.mode
+        val top = topScreenSize(mode.physicalWidth, mode.physicalHeight, display.rotation)
+        val size = encodeSize(top.width, top.height, settings.resolution)
+        Log.i(
+            TAG,
+            "physical=${mode.physicalWidth}x${mode.physicalHeight} rotation=${display.rotation} " +
+                "realMetrics=${metrics.widthPixels}x${metrics.heightPixels} encode=${size.width}x${size.height}",
+        )
+        return size
     }
 
     private fun deviceName(): String =
@@ -435,6 +460,7 @@ class CastService : Service() {
         const val EXTRA_TV_NAME = "tvName"
 
         private const val TAG = "ThorCast"
+        private const val SETTLE_SLICE_MS = 50L
         private const val CHANNEL_ID = "cast"
         private const val NOTIFICATION_ID = 1
 
