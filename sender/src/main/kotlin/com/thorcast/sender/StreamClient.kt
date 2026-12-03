@@ -60,6 +60,7 @@ class StreamClient(
     fun connect(hello: Packet.Hello): Failure? {
         try {
             socket.tcpNoDelay = true
+            socket.sendBufferSize = SEND_BUFFER_BYTES
             socket.connect(InetSocketAddress(endpoint.host, endpoint.port), CONNECT_TIMEOUT_MS)
             socket.soTimeout = ACK_TIMEOUT_MS
             heartbeat.onReceived(SystemClock.elapsedRealtime())
@@ -194,7 +195,7 @@ class StreamClient(
             }
             is Packet.VideoFrame -> {
                 if (!configSent) {
-                    if (!warnedNoConfig) Log.w(LOG_TAG, "Video frame sent before any VideoConfig")
+                    if (!warnedNoConfig) Log.w(TAG, "Video frame sent before any VideoConfig")
                     warnedNoConfig = true
                 }
                 if (droppingUntilKeyframe) {
@@ -225,8 +226,8 @@ class StreamClient(
     }
 
     private companion object {
-        const val TAG = "StreamClient"
-        const val LOG_TAG = "ThorCast"
+        const val TAG = "ThorCast"
+        const val SEND_BUFFER_BYTES = 256 * 1024
         const val CONNECT_TIMEOUT_MS = 3000
         const val ACK_TIMEOUT_MS = 5000
         const val BYE_TIMEOUT_MS = 300L

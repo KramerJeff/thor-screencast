@@ -58,7 +58,7 @@ class AudioCapturer private constructor(
     }
 
     companion object {
-        private const val TAG = "AudioCapturer"
+        private const val TAG = "ThorCast"
         private const val SAMPLE_RATE = 48000
         private const val CHUNK_BYTES = 1920
         private const val JOIN_TIMEOUT_MS = 1000L

@@ -21,6 +21,7 @@ class ScreenEncoder(
         fun onError(error: Exception)
     }
 
+    @Volatile
     private var codec: MediaCodec? = null
     private var thread: Thread? = null
 
@@ -89,6 +90,7 @@ class ScreenEncoder(
                 format.setInteger(key, value)
             }
         }
+        for ((key, value) in CodecFormats.encoderFloatKeys(settings)) format.setFloat(key, value)
         val encoder = MediaCodec.createEncoderByType(CodecFormats.MIME)
         try {
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -129,7 +131,7 @@ class ScreenEncoder(
     }
 
     private companion object {
-        const val TAG = "ScreenEncoder"
+        const val TAG = "ThorCast"
         const val DEQUEUE_TIMEOUT_US = 100_000L
         const val JOIN_TIMEOUT_MS = 1000L
     }

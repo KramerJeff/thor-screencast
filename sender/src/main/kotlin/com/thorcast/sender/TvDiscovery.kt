@@ -141,7 +141,7 @@ class TvDiscovery(context: Context, private val onChanged: (List<Tv>) -> Unit) {
     }
 
     private companion object {
-        const val TAG = "TvDiscovery"
+        const val TAG = "ThorCast"
         const val RETRY_DELAY_MS = 200L
     }
 }

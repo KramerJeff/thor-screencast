@@ -20,11 +20,15 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.net.wifi.WifiManager
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
+import androidx.core.content.IntentCompat
 import com.thorcast.protocol.Endpoint
 import com.thorcast.protocol.Handshake
+import com.thorcast.protocol.KeyframeRequestLimiter
 import com.thorcast.protocol.Packet
 import com.thorcast.protocol.ProtocolInfo
 import com.thorcast.protocol.SenderSession
@@ -34,6 +38,7 @@ import com.thorcast.protocol.StreamSettings
 import com.thorcast.protocol.VideoSize
 import com.thorcast.protocol.encodeSize
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -43,9 +48,9 @@ data class CastStatus(val state: SenderState, val tvName: String, val message: S
 class CastService : Service() {
 
     private val main = Handler(Looper.getMainLooper())
-    private val session = SenderSession()
+    private var session = SenderSession()
     private val lifecycle = ReentrantLock()
-    private val control = Executors.newSingleThreadExecutor { Thread(it, "cast-control") }
+    private var control = newControl()
     private val stopping = AtomicBoolean(false)
     private val started = AtomicBoolean(false)
 
@@ -64,6 +69,11 @@ class CastService : Service() {
     private var audio: AudioCapturer? = null
     private var currentSize: VideoSize? = null
     private var displayListenerRegistered = false
+    private var wifiLock: WifiManager.WifiLock? = null
+    private val keyframeLimiter = KeyframeRequestLimiter()
+
+    @Volatile
+    private var pendingStart: Intent? = null
 
     @Volatile
     private var client: StreamClient? = null
@@ -81,13 +91,13 @@ class CastService : Service() {
 
         override fun onDisplayChanged(displayId: Int) {
             if (displayId != Display.DEFAULT_DISPLAY || stopping.get()) return
-            control.execute { lifecycle.withLock { onDisplayResized() } }
+            runControl { lifecycle.withLock { onDisplayResized() } }
         }
     }
 
     private val clientListener = object : StreamClient.Listener {
         override fun onKeyframeRequested() {
-            encoder?.requestKeyframe()
+            if (keyframeLimiter.tryRequest(SystemClock.elapsedRealtime())) encoder?.requestKeyframe()
         }
 
         override fun onRtt(ms: Long) {
@@ -107,7 +117,7 @@ class CastService : Service() {
         override fun onFrame(ptsUs: Long, keyframe: Boolean, data: ByteArray) {
             val active = client ?: return
             active.offer(Packet.VideoFrame(ptsUs, keyframe, data))
-            if (active.needsKeyframe) {
+            if (active.needsKeyframe && keyframeLimiter.tryRequest(SystemClock.elapsedRealtime())) {
                 encoder?.requestKeyframe()
                 active.clearKeyframeNeed()
             }
@@ -131,11 +141,12 @@ class CastService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         if (intent?.action == ACTION_STOP) {
+            pendingStart = null
             stop(StopReason.USER, "")
             return START_NOT_STICKY
         }
-        lastStartId = startId
         if (intent == null) {
             stopSelf(startId)
             return START_NOT_STICKY
@@ -143,8 +154,7 @@ class CastService : Service() {
         if (tvName.isEmpty()) tvName = intent.getStringExtra(EXTRA_TV_NAME).orEmpty()
         startInForeground()
         if (stopping.get()) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf(startId)
+            pendingStart = intent
             return START_NOT_STICKY
         }
         if (!started.compareAndSet(false, true)) return START_NOT_STICKY
@@ -165,9 +175,10 @@ class CastService : Service() {
         )
         tvName = intent.getStringExtra(EXTRA_TV_NAME) ?: endpoint.host
         session.connect(endpoint)
+        acquireWifiLock()
         publish("")
 
-        val resultData = intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+        val resultData = IntentCompat.getParcelableExtra(intent, EXTRA_RESULT_DATA, Intent::class.java)
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         if (resultData == null) {
             stop(StopReason.PERMISSION_DENIED, "")
@@ -183,7 +194,7 @@ class CastService : Service() {
             stop(StopReason.PERMISSION_DENIED, e.message.orEmpty())
             return
         }
-        control.execute { lifecycle.withLock { connectAndStream() } }
+        runControl { lifecycle.withLock { connectAndStream() } }
     }
 
     private fun startInForeground() {
@@ -306,10 +317,58 @@ class CastService : Service() {
             client?.close(sendBye = true)
             lifecycle.withLock { releaseAll() }
             main.post {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf(lastStartId)
+                val next = pendingStart
+                pendingStart = null
+                if (next != null) {
+                    restart(next)
+                } else {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(lastStartId)
+                }
             }
         }, "cast-stop").start()
+    }
+
+    private fun restart(intent: Intent) {
+        session = SenderSession()
+        control = newControl()
+        client = null
+        encoder = null
+        audio = null
+        virtualDisplay = null
+        currentSize = null
+        tvName = intent.getStringExtra(EXTRA_TV_NAME).orEmpty()
+        stopping.set(false)
+        started.set(true)
+        startInForeground()
+        begin(intent)
+    }
+
+    private fun newControl() = Executors.newSingleThreadExecutor { Thread(it, "cast-control") }
+
+    private fun runControl(block: () -> Unit) {
+        try {
+            control.execute(block)
+        } catch (e: RejectedExecutionException) {
+            Log.d(TAG, "Control task rejected", e)
+        }
+    }
+
+    private fun acquireWifiLock() {
+        val manager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val lock = manager.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, TAG)
+        lock.setReferenceCounted(false)
+        lock.acquire()
+        wifiLock = lock
+    }
+
+    private fun releaseWifiLock() {
+        try {
+            wifiLock?.takeIf { it.isHeld }?.release()
+        } catch (e: Exception) {
+            Log.d(TAG, "Wifi lock release failed", e)
+        }
+        wifiLock = null
     }
 
     private fun releaseAll() {
@@ -354,6 +413,7 @@ class CastService : Service() {
             Log.d(TAG, "Projection release failed", e)
         }
         projection = null
+        releaseWifiLock()
         control.shutdown()
     }
 
@@ -374,7 +434,7 @@ class CastService : Service() {
         const val EXTRA_PORT = "port"
         const val EXTRA_TV_NAME = "tvName"
 
-        private const val TAG = "CastService"
+        private const val TAG = "ThorCast"
         private const val CHANNEL_ID = "cast"
         private const val NOTIFICATION_ID = 1
 
