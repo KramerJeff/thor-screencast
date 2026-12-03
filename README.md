@@ -53,7 +53,7 @@ The finished apps are here:
 4. Turn ADB debugging ON.
 5. Turn Apps from Unknown Sources (or Install unknown apps) ON.
 
-### Option A: install from your PC with adb
+### Option A: install from your PC with adb (recommended)
 
 1. Find the TV's IP address in Settings, My Fire TV, About, Network.
 2. Connect to the TV:
@@ -72,8 +72,22 @@ The finished apps are here:
 ### Option B: Downloader app
 
 1. Install the Downloader app on the TV from the Amazon Appstore.
-2. Put receiver-debug.apk on a web address or file host you can reach, then enter that address in Downloader.
-3. Open the downloaded file and choose Install.
+2. On your PC, open PowerShell in the folder that holds receiver-debug.apk (`receiveruild\outputspk\debug`) and start a small web server:
+
+```powershell
+python -m http.server 8000
+```
+
+3. Find your PC's IP address:
+
+```powershell
+ipconfig
+```
+
+Use the IPv4 Address of your Wi-Fi adapter.
+
+4. In Downloader on the TV, enter `http://<pc-ip>:8000/receiver-debug.apk` and choose Go. The PC and the TV must be on the same Wi-Fi.
+5. Open the downloaded file and choose Install. Press Ctrl+C in PowerShell to stop the server afterwards.
 
 Thor Cast Receiver then shows up in your apps list.
 
@@ -141,10 +155,10 @@ The Thor keeps playing the game sound from its own speakers while casting. There
 - **"Port 47800 is in use":** Close other apps on the TV and reopen Thor Cast Receiver.
 - **Wi-Fi drops:** The stream stops within about 3 seconds and both apps return to idle. Start casting again once Wi-Fi is back.
 - **Choppy picture or lag:** Lower the bitrate, or switch to 720p. A 5 GHz Wi-Fi connection helps.
-- **Debug logs:** Run this on a device connected with adb. Some messages use the tag ThorCast.
+- **Debug logs:** Run this on a device connected with adb. Every log line from both apps uses the tag ThorCast, so this shows everything.
 
 ```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" logcat -s ThorCast
+& "$env:LOCALAPPDATA\Android\Sdk\platform-toolsdb.exe" logcat -s ThorCast
 ```
 
 ## Hardware test checklist
