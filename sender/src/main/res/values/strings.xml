@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">Thor Cast Sender</string>
+    <string name="settings_title">Settings</string>
+    <string name="resolution_1080">1080p</string>
+    <string name="resolution_720">720p</string>
+    <string name="bitrate_label">Bitrate: %1$d Mbps</string>
+    <string name="audio_switch">Send game audio</string>
+    <string name="tvs_title">TVs on this network</string>
+    <string name="no_tvs">Searching for TVs...</string>
+    <string name="connect_by_ip">Connect by IP</string>
+    <string name="connect_by_ip_hint">192.168.1.20 or 192.168.1.20:47800</string>
+    <string name="connect">Connect</string>
+    <string name="cancel">Cancel</string>
+    <string name="invalid_address">That address is not valid</string>
+    <string name="capture_denied">Screen capture was not allowed</string>
+    <string name="casting_to">Casting to %1$s</string>
+    <string name="connecting_to">Connecting to %1$s</string>
+    <string name="rtt_label">Round trip: %1$d ms</string>
+    <string name="stop">Stop</string>
+    <string name="notification_channel">Screen cast</string>
+    <string name="notification_title">Casting to TV</string>
+    <string name="stopped_user">Stopped</string>
+    <string name="stopped_busy">The TV is already receiving another stream</string>
+    <string name="stopped_version">The TV app is a different version</string>
+    <string name="stopped_lost">Connection lost</string>
+    <string name="stopped_capture">Screen capture was stopped</string>
+    <string name="stopped_codec">Video or audio encoding failed</string>
+    <string name="stopped_permission">Permission denied</string>
+    <string name="stopped_detail">%1$s (%2$s)</string>
+</resources>
