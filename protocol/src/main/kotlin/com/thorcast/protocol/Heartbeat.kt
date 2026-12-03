@@ -1,8 +1,8 @@
 package com.thorcast.protocol
 
 class Heartbeat(private val timeoutMs: Long = 3000, private val intervalMs: Long = 1000) {
-    private var lastSentMs = 0L
-    private var lastReceivedMs = 0L
+    @Volatile private var lastSentMs = 0L
+    @Volatile private var lastReceivedMs = 0L
 
     fun onSent(nowMs: Long) {
         lastSentMs = nowMs

@@ -21,13 +21,16 @@ sealed interface SenderState {
 }
 
 class SenderSession {
+    @Volatile
     var state: SenderState = SenderState.Idle
         private set
 
+    @Synchronized
     fun connect(endpoint: Endpoint) {
         state = SenderState.Connecting(endpoint)
     }
 
+    @Synchronized
     fun onAck(ack: Packet.HelloAck) {
         val current = state as? SenderState.Connecting ?: return
         state = if (ack.accepted) {
@@ -43,12 +46,15 @@ class SenderSession {
         }
     }
 
+    @Synchronized
     fun onRtt(ms: Long) {
         val current = state as? SenderState.Streaming ?: return
         state = current.copy(rttMs = ms)
     }
 
+    @Synchronized
     fun stop(reason: StopReason) {
+        if (state is SenderState.Stopped) return
         state = SenderState.Stopped(reason)
     }
 }

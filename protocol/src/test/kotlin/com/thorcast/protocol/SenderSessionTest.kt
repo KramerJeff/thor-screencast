@@ -97,4 +97,22 @@ class SenderSessionTest {
         session.connect(endpoint)
         assertEquals(SenderState.Connecting(endpoint), session.state)
     }
+
+    @Test
+    fun ackAndRttAfterConnectionLostLeaveStopped() {
+        val session = streaming()
+        session.stop(StopReason.CONNECTION_LOST)
+        session.onAck(Packet.HelloAck(true, ""))
+        session.onRtt(10)
+        assertEquals(SenderState.Stopped(StopReason.CONNECTION_LOST), session.state)
+    }
+
+    @Test
+    fun stopWhileStoppedKeepsFirstReason() {
+        val session = SenderSession()
+        session.connect(endpoint)
+        session.onAck(Packet.HelloAck(false, "busy"))
+        session.stop(StopReason.CONNECTION_LOST)
+        assertEquals(SenderState.Stopped(StopReason.REJECTED_BUSY), session.state)
+    }
 }
