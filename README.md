@@ -5,9 +5,30 @@ ThorCast shows the top screen of your AYN Thor on your TV, with game sound, over
 It has two apps:
 
 - **Thor Cast Sender** runs on the Thor.
-- **Thor Cast Receiver** runs on the Fire TV (made for the Hisense 50U6HF).
+- **Thor Cast Receiver** runs on your TV: any Fire TV, Google TV or Android TV device on Android 7.1 or newer.
 
 Both devices must be on the same Wi-Fi network.
+
+## Compatible TVs
+
+The receiver needs Android 7.1 or newer. On Fire TV that means Fire OS 6 or newer.
+
+Tested:
+
+- Hisense 50U6HF (Fire TV smart TV)
+
+Should work (not tested yet):
+
+- **Fire TV streaming devices:** Fire TV Stick (3rd gen and newer), Stick Lite, Stick 4K, Stick 4K Max, Fire TV Cube.
+- **Fire TV smart TVs:** Amazon Fire TV Omni and 4-Series, and Fire TV models from Hisense, Toshiba, Insignia and others.
+- **Google TV devices:** Chromecast with Google TV, Google TV Streamer.
+- **Android TV boxes:** NVIDIA Shield TV and other Android TV boxes.
+- **Google TV / Android TV smart TVs:** Sony Bravia, TCL, Hisense, Philips and others.
+
+Not compatible:
+
+- Fire TV devices on Fire OS 5 (the oldest Fire TV boxes and sticks) or on Vega OS (some newer models). Check Settings, My Fire TV, About.
+- Samsung (Tizen), LG (webOS), Roku, Apple TV and Vizio TVs. These can't run Android apps. Plug in a Fire TV or Google TV stick instead.
 
 ## What you get
 
@@ -41,26 +62,42 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 The finished apps are here:
 
 - Thor: `sender\build\outputs\apk\debug\sender-debug.apk`
-- Fire TV: `receiver\build\outputs\apk\debug\receiver-debug.apk`
+- TV: `receiver\build\outputs\apk\debug\receiver-debug.apk`
 
-## Install on the Fire TV
+## Install on the TV
 
 ### Turn on developer settings
 
-1. On the TV go to Settings, My Fire TV, About.
+**Fire TV:**
+
+1. Go to Settings, My Fire TV, About.
 2. If you don't see Developer Options in My Fire TV, click the device name 7 times in About. Developer Options then appears.
 3. Open Developer Options.
 4. Turn ADB debugging ON.
 5. Turn Apps from Unknown Sources (or Install unknown apps) ON.
 
+**Google TV / Android TV:**
+
+1. Go to Settings, System, About.
+2. Click Android TV OS build 7 times until it says you are a developer.
+3. Go back to Settings, System, Developer options.
+4. Turn USB debugging ON. If you see Network debugging or Wireless debugging, turn that ON too.
+5. Unknown sources are allowed per app. You turn this on for the Downloader app in Option B, step 5.
+
+Menu names vary a little between brands.
+
 ### Option A: install from your PC with adb (recommended)
 
-1. Find the TV's IP address in Settings, My Fire TV, About, Network.
+1. Find the TV's IP address:
+   - Fire TV: Settings, My Fire TV, About, Network.
+   - Google TV / Android TV: Settings, Network & Internet, then your Wi-Fi network.
 2. Connect to the TV:
 
 ```powershell
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" connect <tv-ip>:5555
 ```
+
+   If the connection is refused on a Google TV, use Wireless debugging instead: pair and connect with the address and code it shows, the same way as the Thor steps below.
 
 3. The first time, the TV asks "Allow USB debugging?". Choose Always allow and OK.
 4. Install the app:
@@ -71,7 +108,7 @@ The finished apps are here:
 
 ### Option B: Downloader app
 
-1. Install the Downloader app on the TV from the Amazon Appstore.
+1. Install the Downloader app on the TV. It is in the Amazon Appstore on Fire TV and the Google Play Store on Google TV / Android TV.
 2. On your PC, open PowerShell in the folder that holds receiver-debug.apk (`receiver\build\outputs\apk\debug`) and start a small web server:
 
 ```powershell
@@ -87,7 +124,7 @@ ipconfig
 Use the IPv4 Address of your Wi-Fi adapter.
 
 4. In Downloader on the TV, enter `http://<pc-ip>:8000/receiver-debug.apk` and choose Go. The PC and the TV must be on the same Wi-Fi.
-5. Open the downloaded file and choose Install. Press Ctrl+C in PowerShell to stop the server afterwards.
+5. Open the downloaded file and choose Install. On Google TV / Android TV, allow Downloader to install unknown apps when asked. Press Ctrl+C in PowerShell to stop the server afterwards.
 
 Thor Cast Receiver then shows up in your apps list.
 
